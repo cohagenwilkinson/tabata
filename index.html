@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tabata Timer</title>
+  <meta name="description" content="A 1920x1080 Tabata interval timer built for screen capture." />
+
+  <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20fill='%231F35C4'/%3E%3Ccircle%20cx='16'%20cy='16'%20r='9'%20fill='none'%20stroke='%23FFD24A'%20stroke-width='4'/%3E%3C/svg%3E" />
+
+<style>
+  /* Fonts ship with the repo — nothing here calls out to a CDN, so the timer
+     works offline, on a venue laptop, or straight off the filesystem. Delete
+     the fonts/ folder and these six rules and the stacks below fall back to
+     the system UI and mono faces. Both families are SIL OFL 1.1; the licenses
+     sit next to the files. */
+  @font-face{
+    font-family:'Archivo';font-style:normal;font-weight:100 900;font-display:swap;
+    src:url('fonts/archivo-latin-var.woff2') format('woff2');
+  }
+  @font-face{
+    font-family:'IBM Plex Mono';font-style:normal;font-weight:500;font-display:swap;
+    src:url('fonts/ibm-plex-mono-latin-500.woff2') format('woff2');
+  }
+  @font-face{
+    font-family:'IBM Plex Mono';font-style:normal;font-weight:600;font-display:swap;
+    src:url('fonts/ibm-plex-mono-latin-600.woff2') format('woff2');
+  }
+  @font-face{
+    font-family:'IBM Plex Mono';font-style:normal;font-weight:700;font-display:swap;
+    src:url('fonts/ibm-plex-mono-latin-700.woff2') format('woff2');
+  }
+
+  :root{
+    --work-bg:#1F35C4;
+    --work-fg:#F5F2EA;
+    --work-accent:#FFD24A;
+    --work-spent:rgba(245,242,234,0.52);
+
+    --rest-bg:#101319;
+    --rest-fg:#E4E0D6;
+    --rest-accent:#7C8AA0;
+    --rest-spent:rgba(228,224,214,0.44);
+
+    --bg:var(--rest-bg);
+    --fg:var(--rest-fg);
+    --accent:var(--rest-accent);
+    --spent:var(--rest-spent);
+  }
+
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;background:#000;overflow:hidden}
+  body{
+    display:flex;align-items:center;justify-content:center;
+    font-family:'Archivo',system-ui,sans-serif;
+  }
+  body.running{cursor:none}
+
+  #fit{position:relative}
+
+  #stage{
+    width:1920px;height:1080px;
+    background:var(--bg);
+    color:var(--fg);
+    transform-origin:center center;
+    position:relative;
+    display:flex;flex-direction:column;
+    align-items:center;justify-content:center;
+    transition:background-color 180ms linear,color 180ms linear;
+  }
+  #stage.work{--bg:var(--work-bg);--fg:var(--work-fg);--accent:var(--work-accent);--spent:var(--work-spent)}
+  #stage.rest{--bg:var(--rest-bg);--fg:var(--rest-fg);--accent:var(--rest-accent);--spent:var(--rest-spent)}
+  #stage.done{--bg:#0B0D11;--fg:#E4E0D6;--accent:#7C8AA0;--spent:rgba(228,224,214,0.44)}
+
+  #flash{
+    position:absolute;inset:0;background:#FFFFFF;
+    opacity:0;pointer-events:none;
+  }
+  #flash.fire{animation:flash 200ms ease-out}
+  @keyframes flash{0%{opacity:.85}100%{opacity:0}}
+
+  #phase{
+    font-weight:700;font-size:52px;letter-spacing:.42em;
+    text-indent:.42em;
+    text-transform:uppercase;
+    margin-bottom:26px;
+    opacity:.9;
+    height:62px;
+  }
+
+  #dial{position:relative;width:660px;height:660px}
+  #dial svg{width:100%;height:100%;display:block}
+
+  #count{
+    position:absolute;inset:0;
+    display:flex;align-items:center;justify-content:center;
+    font-family:'IBM Plex Mono',ui-monospace,monospace;
+    font-weight:600;
+    font-size:250px;
+    line-height:1;
+    font-variant-numeric:tabular-nums;
+    letter-spacing:-.02em;
+  }
+  #count.cue{color:var(--accent)}
+
+  #set{
+    display:flex;gap:14px;margin-top:34px;height:10px;
+    opacity:0;
+  }
+  #set.on{opacity:1}
+  #set i{width:34px;height:6px;background:var(--spent);display:block}
+  #set i.done{background:var(--fg);opacity:.9}
+  #set i.now{background:var(--accent);opacity:1}
+
+  /* watermark: rides the whole run, including the DONE tail */
+  #logo{
+    position:absolute;right:64px;bottom:56px;
+    width:320px;height:auto;display:block;
+    opacity:0;transition:opacity 700ms ease;
+    pointer-events:none;
+  }
+  body.running #logo{opacity:.9}
+  #logo.off{display:none}
+
+  /* ---------- volume test ---------- */
+  #voltest{
+    position:absolute;inset:0;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:26px;
+    opacity:0;transition:opacity 160ms linear;pointer-events:none;
+  }
+  #stage.testing #voltest{opacity:1}
+  #stage.testing #count{opacity:0}
+  #voltest svg{
+    width:230px;height:230px;
+    fill:none;stroke:var(--accent);stroke-width:7;
+    stroke-linecap:round;stroke-linejoin:round;
+  }
+  #voltest .cone{fill:var(--accent);stroke:none}
+  #voltest .w1{animation:wave 900ms ease-in-out infinite}
+  #voltest .w2{animation:wave 900ms ease-in-out 150ms infinite}
+  @keyframes wave{0%,100%{opacity:.2}50%{opacity:1}}
+  #voltestLabel{
+    font-weight:700;font-size:26px;letter-spacing:.42em;text-indent:.42em;
+    text-transform:uppercase;opacity:.72;
+  }
+
+  #ready{
+    position:absolute;left:0;right:0;bottom:44px;   /* clears the set marks above */
+    text-align:center;pointer-events:none;
+    opacity:0;transition:opacity 180ms linear;
+  }
+  #stage.ready #ready{opacity:1}
+  #readyMain{
+    font-weight:700;font-size:30px;letter-spacing:.42em;text-indent:.42em;
+    text-transform:uppercase;opacity:.85;
+  }
+  #readyKeys{
+    margin-top:14px;
+    font-family:'IBM Plex Mono',ui-monospace,monospace;
+    font-size:17px;letter-spacing:.12em;opacity:.6;
+  }
+  #readyKeys b{font-weight:600}
+
+  #doneword{
+    font-family:'IBM Plex Mono',ui-monospace,monospace;
+    font-weight:600;font-size:150px;letter-spacing:.06em;
+  }
+
+  /* ---------- setup panel ---------- */
+  #panel{
+    position:fixed;inset:0;z-index:10;
+    background:#0B0D11;
+    color:#E4E0D6;
+    display:flex;align-items:center;justify-content:center;
+    font-family:'Archivo',system-ui,sans-serif;
+    padding:40px;
+    overflow-y:auto;
+  }
+  #panel.hidden{display:none}
+  .tt-card{width:100%;max-width:620px}
+  .tt-card h1{
+    font-family:'IBM Plex Mono',ui-monospace,monospace;
+    font-size:22px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;
+    margin-bottom:8px;
+  }
+  .tt-card p{font-size:15px;line-height:1.6;color:#8A93A3;margin-bottom:30px}
+  .tt-card p b{font-family:'IBM Plex Mono',ui-monospace,monospace;font-weight:600;color:#B7BECB}
+  .tt-row{display:flex;gap:16px;margin-bottom:16px}
+  label{flex:1;display:block;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#8A93A3}
+  label input[type=number]{
+    display:block;width:100%;margin-top:8px;
+    background:#151922;border:1px solid #262C38;color:#E4E0D6;
+    font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:20px;
+    padding:12px 14px;border-radius:2px;
+  }
+  .tt-check{display:flex;align-items:center;gap:10px;font-size:14px;color:#B7BECB;letter-spacing:0;text-transform:none}
+  .tt-check input{width:18px;height:18px;accent-color:#1F35C4}
+  .tt-check input:disabled{opacity:.4}
+  .tt-check input:disabled + span{opacity:.4}
+  .tt-checks{display:flex;flex-direction:column;gap:12px;margin:22px 0 30px}
+  #total{font-family:'IBM Plex Mono',ui-monospace,monospace;color:#FFD24A}
+  button{
+    background:#1F35C4;color:#F5F2EA;border:0;
+    font-family:'Archivo',system-ui,sans-serif;font-weight:700;
+    font-size:15px;letter-spacing:.14em;text-transform:uppercase;
+    padding:18px 34px;cursor:pointer;border-radius:2px;
+  }
+  button:focus-visible{outline:3px solid #FFD24A;outline-offset:3px}
+  .tt-keys{margin-top:28px;font-size:13px;line-height:1.9;color:#5E6779}
+  .tt-keys b{font-family:'IBM Plex Mono',ui-monospace,monospace;font-weight:600;color:#8A93A3}
+
+  /* ---------- audio block ---------- */
+  .tt-audio{
+    border-top:1px solid #1A1F29;
+    margin:26px 0 4px;padding-top:22px;
+  }
+  .tt-audio h2{
+    font-family:'IBM Plex Mono',ui-monospace,monospace;
+    font-size:12px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;
+    color:#8A93A3;margin-bottom:16px;
+  }
+  .tt-audio .tt-check{margin:0 0 16px}
+  .tt-vol{display:flex;align-items:center;gap:14px;margin-bottom:16px}
+  .tt-vol input[type=range]{flex:1;accent-color:#1F35C4}
+  .tt-vol span{
+    font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:13px;
+    color:#8A93A3;width:44px;text-align:right;
+  }
+  .tt-audio button.tt-ghost{
+    background:transparent;border:1px solid #262C38;color:#8A93A3;
+    font-size:12px;padding:10px 16px;
+  }
+  #tracks{
+    font-family:'IBM Plex Mono',ui-monospace,monospace;
+    font-size:12px;line-height:1.8;color:#5E6779;margin-top:16px;
+  }
+  #tracks .ok{color:#8A93A3}
+  #tracks .miss{color:#6B5230}
+
+  @media (prefers-reduced-motion:reduce){
+    #flash.fire{animation:none}
+    #stage{transition:none}
+    #voltest .w1,#voltest .w2{animation:none;opacity:1}
+  }
+</style>
+</head>
+<body>
+
+<div id="fit">
+  <div id="stage" class="rest">
+    <div id="flash"></div>
+    <div id="phase">Ready</div>
+    <div id="dial">
+      <svg viewBox="0 0 660 660" aria-hidden="true"><g id="ticks"></g></svg>
+      <div id="count">--</div>
+      <div id="voltest" aria-hidden="true">
+        <svg viewBox="0 0 120 120">
+          <path class="cone" d="M20 46 H40 L62 26 V94 L40 74 H20 Z" />
+          <path class="w1" d="M76 44 a22 22 0 0 1 0 32" />
+          <path class="w2" d="M90 32 a38 38 0 0 1 0 56" />
+        </svg>
+        <div id="voltestLabel">Volume test</div>
+      </div>
+    </div>
+    <div id="set"></div>
+    <img id="logo" alt="" aria-hidden="true" />
+    <div id="ready">
+      <div id="readyMain">Press Space to start</div>
+      <div id="readyKeys"><b>F</b> fullscreen &nbsp;·&nbsp; <b>R</b> reset &nbsp;·&nbsp; <b>T</b> test volume &nbsp;·&nbsp; <b>S</b> settings</div>
+    </div>
+  </div>
+</div>
+
+<div id="panel" class="hidden">
+  <div class="tt-card">
+    <h1>Tabata Timer</h1>
+    <p>Built for 1920x1080 capture. Set it, press Done, then <b>F</b> for fullscreen and start your screen recording before you press Space. Total run is <span id="total">4:00</span> plus a short tail card.</p>
+
+    <div class="tt-row">
+      <label>Rest seconds
+        <input type="number" id="cfgRest" value="10" min="1" max="60" />
+      </label>
+      <label>Work seconds
+        <input type="number" id="cfgWork" value="20" min="1" max="120" />
+      </label>
+      <label>Rounds
+        <input type="number" id="cfgRounds" value="8" min="1" max="20" />
+      </label>
+    </div>
+
+    <div class="tt-checks">
+      <label class="tt-check">
+        <input type="checkbox" id="cfgSet" checked />
+        <span>Show set progress marks under the dial</span>
+      </label>
+      <label class="tt-check">
+        <input type="checkbox" id="cfgLogo" checked />
+        <span id="cfgLogoLabel">Show the watermark in the corner while it runs</span>
+      </label>
+    </div>
+
+    <div class="tt-audio">
+      <h2>Work audio</h2>
+      <label class="tt-check">
+        <input type="checkbox" id="cfgAudio" checked />
+        <span>Play a track through each work interval, starting 3s ahead</span>
+      </label>
+      <div class="tt-vol">
+        <label style="flex:0 0 auto">Volume</label>
+        <input type="range" id="cfgVol" min="0" max="100" value="90" />
+        <span id="volOut">90%</span>
+      </div>
+      <button type="button" class="tt-ghost" id="testAudio">Test round 1</button>
+      <div id="tracks">Checking for tracks …</div>
+    </div>
+
+    <button id="go">Done</button>
+
+    <div class="tt-keys">
+      <b>Space</b> start / pause &nbsp; <b>S</b> settings &nbsp; <b>F</b> fullscreen &nbsp; <b>R</b> reset &nbsp; <b>T</b> test volume &nbsp; <b>Esc</b> close settings
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+
+  /* ======================================================================
+     Configuration — everything worth changing lives in this block.
+     ====================================================================== */
+
+  // Where the work-interval tracks live. `n` is the round number, 1-based.
+  // Paths are relative to this file, so the whole folder can be dropped
+  // anywhere — /tabata/, a project's public/ directory, or a plain file://
+  // open. Swap the extension here to ship .m4a, .ogg or .wav instead.
+  const TRACK_SRC = n => `audio/work-${n}.mp3`;
+
+  // Watermark shown in the bottom-right corner while the timer runs. Point it
+  // at your own logo, or set it to '' to ship without one — the settings panel
+  // can also switch it off per-run.
+  const WATERMARK_SRC = 'images/bloom-growth-white.png';
+
+  // What the settings panel opens with.
+  //   rest / work   seconds per interval
+  //   rounds        work intervals in the run
+  //   tail          seconds the DONE card holds after the last round
+  //   vol           0–1
+  //   lead          seconds of track that play *before* the work interval
+  //                 starts. Fixed to match how the files in audio/ are cut —
+  //                 see audio/README.md before changing it.
+  const CFG = {
+    rest:10, work:20, rounds:8, tail:5,
+    showSet:true, watermark:true,
+    audio:true, vol:0.9, lead:3,
+  };
+
+  /* ====================================================================== */
+
+  const stage  = document.getElementById('stage');
+  const fit    = document.getElementById('fit');
+  const phaseEl= document.getElementById('phase');
+  const countEl= document.getElementById('count');
+  const ticksEl= document.getElementById('ticks');
+  const setEl  = document.getElementById('set');
+  const flashEl= document.getElementById('flash');
+  const logoEl = document.getElementById('logo');
+  const panel  = document.getElementById('panel');
+  const totalEl= document.getElementById('total');
+  const tracksEl=document.getElementById('tracks');
+  const volOut = document.getElementById('volOut');
+  const logoBox= document.getElementById('cfgLogo');
+
+  /* ---------- watermark ---------- */
+  if(WATERMARK_SRC){
+    logoEl.src = WATERMARK_SRC;
+    // a missing file shouldn't leave a broken-image icon in the capture
+    logoEl.addEventListener('error', ()=>{
+      CFG.watermark = false;
+      logoBox.checked = false;
+      logoBox.disabled = true;
+      document.getElementById('cfgLogoLabel').textContent = 'Watermark image not found — running without one';
+      applyWatermark();
+    }, {once:true});
+  } else {
+    CFG.watermark = false;
+    logoBox.checked = false;
+    logoBox.disabled = true;
+    document.getElementById('cfgLogoLabel').textContent = 'No watermark configured — set WATERMARK_SRC in the script';
+  }
+  function applyWatermark(){
+    logoEl.classList.toggle('off', !CFG.watermark || !WATERMARK_SRC);
+  }
+
+  /* ---------- work audio ----------
+     Drop files in audio/ named work-1.mp3 … work-8.mp3, one per round. Each
+     file carries a lead-in — CFG.lead seconds of audio before the work
+     interval starts — so a track runs lead + work long (23s by default).
+     Playback starts during the tail of rest and the work interval begins at
+     exactly CFG.lead into the file. Fewer files than rounds is fine — the list
+     cycles. See audio/README.md. */
+
+  const tracks = [];          // { src, el, ready }
+  let current = null;         // element currently playing
+
+  function loadTracks(){
+    tracks.length = 0;
+    for(let i=1;i<=CFG.rounds;i++){
+      const src = TRACK_SRC(i);
+      const el = new Audio();
+      el.preload = 'auto';
+      el.src = src;
+      el.volume = CFG.vol;
+      const t = { src, el, ready:false, primed:false, n:i };
+      el.addEventListener('canplaythrough', ()=>{ t.ready=true; renderTracks(); }, {once:true});
+      el.addEventListener('error', ()=>{ t.ready=false; renderTracks(); }, {once:true});
+      tracks.push(t);
+    }
+    renderTracks();
+  }
+
+  function renderTracks(){
+    const found = tracks.filter(t=>t.ready);
+    if(!tracks.length){ tracksEl.textContent=''; return; }
+    if(!found.length){
+      tracksEl.innerHTML = '<span class="miss">No tracks found — the timer runs silent.</span>';
+      return;
+    }
+    const missing = tracks.filter(t=>!t.ready).map(t=>t.n);
+    let html = `<span class="ok">${found.length} of ${tracks.length} tracks loaded.</span>`;
+    if(missing.length) html += ` <span class="miss">Missing ${missing.map(n=>'work-'+n).join(', ')} — those rounds reuse an earlier track.</span>`;
+    tracksEl.innerHTML = html;
+  }
+
+  // Round r (1-based) plays its own track, or cycles back through the ones
+  // that actually loaded when a file is missing.
+  function trackFor(round){
+    const ready = tracks.filter(t=>t.ready);
+    if(!ready.length) return null;
+    const exact = tracks[round-1];
+    if(exact && exact.ready) return exact.el;
+    return ready[(round-1) % ready.length].el;
+  }
+
+  function playWork(round, offset){
+    if(!CFG.audio) return;
+    const el = trackFor(round);
+    if(!el) return;
+    stopAudio();
+    current = el;
+    el.volume = CFG.vol;
+    try{ el.currentTime = offset || 0; }catch(_){}
+    const p = el.play();
+    if(p && p.catch) p.catch(()=>{});   // blocked before a user gesture: stay silent
+  }
+  function stopAudio(){
+    if(current){ current.pause(); current = null; }
+  }
+  // Browsers only allow playback after a gesture. Priming inside the click
+  // handler buys us permission for the rest of the session.
+  function unlockAudio(){
+    tracks.forEach(t=>{
+      // prime each element once — re-priming mid-run would pause the live track,
+      // and changing rounds builds fresh elements that still need it
+      if(t.primed || t.el === current) return;
+      t.primed = true;
+      const p = t.el.play();
+      if(p && p.then) p.then(()=>{
+        if(t.el === current) return;
+        t.el.pause(); t.el.currentTime = 0;
+      }).catch(()=>{});
+    });
+  }
+
+  // The track for a work phase owns the window [work.start - lead, work.end).
+  // Crossing into that window starts it; the work interval then lands at
+  // exactly CFG.lead into the file, with no restart at the phase boundary.
+  let audioPhase = null, aligned = true;
+  function syncAudio(t){
+    const w = CFG.audio
+      ? phases.find(p => p.kind==='work' && t >= p.audioAt && t < p.end)
+      : null;
+    if(w !== audioPhase){
+      audioPhase = w;
+      aligned = false;
+      if(w) playWork(w.round, t - w.audioAt);
+      else stopAudio();
+      return;
+    }
+    // A media element's clock only starts once playback actually begins, which
+    // lags the play() call by ~100ms. Left alone that shifts the whole track
+    // late. Correct it on the first frame that reports real playback — still
+    // inside the lead-in, so the work interval lands where it should.
+    if(w && !aligned && current && !current.paused && current.currentTime > 0){
+      const want = t - w.audioAt;
+      if(Math.abs(current.currentTime - want) > 0.02){
+        try{ current.currentTime = want; }catch(_){}
+      }
+      aligned = true;
+    }
+  }
+
+  let phases=[], startAt=null, pausedAt=null, raf=null;
+  let lastKind=null, lastTickCount=-1, lastRound=-1;
+
+  /* ---------- scale the 1920x1080 stage to whatever screen it lands on ---------- */
+  function fitStage(){
+    const s = Math.min(window.innerWidth/1920, window.innerHeight/1080);
+    stage.style.transform = 'scale('+s+')';
+    fit.style.width  = (1920*s)+'px';
+    fit.style.height = (1080*s)+'px';
+    stage.style.position='absolute';
+    stage.style.left='50%'; stage.style.top='50%';
+    stage.style.marginLeft='-960px'; stage.style.marginTop='-540px';
+  }
+  window.addEventListener('resize', fitStage);
+
+  /* ---------- timeline ---------- */
+  function build(){
+    phases=[];
+    for(let r=1;r<=CFG.rounds;r++){
+      phases.push({kind:'rest', dur:CFG.rest, round:r});
+      phases.push({kind:'work', dur:CFG.work, round:r});
+    }
+    phases.push({kind:'done', dur:CFG.tail, round:CFG.rounds});
+    let acc=0;
+    phases.forEach(p=>{ p.start=acc; acc+=p.dur; p.end=acc; });
+    // never before the run itself starts — a short rest just clips the lead-in
+    phases.forEach(p=>{ if(p.kind==='work') p.audioAt = Math.max(0, p.start - CFG.lead); });
+
+    setEl.innerHTML='';
+    for(let r=0;r<CFG.rounds;r++) setEl.appendChild(document.createElement('i'));
+    setEl.classList.toggle('on', CFG.showSet);
+
+    const secs = CFG.rounds*(CFG.rest+CFG.work);
+    totalEl.textContent = Math.floor(secs/60)+':'+String(secs%60).padStart(2,'0');
+  }
+
+  /* ---------- dial: one tick per second, extinguishing as they burn ---------- */
+  function drawTicks(n){
+    if(n===lastTickCount) return;
+    lastTickCount=n;
+    ticksEl.innerHTML='';
+    const cx=330, cy=330, rOut=316, rIn=268;
+    const gap = n>14 ? 4.2 : 6.4;               // degrees of space between ticks
+    const step = 360/n;
+    for(let i=0;i<n;i++){
+      const a0 = -90 + i*step + gap/2;
+      const a1 = -90 + (i+1)*step - gap/2;
+      const path = arcBand(cx,cy,rIn,rOut,a0,a1);
+      const el = document.createElementNS('http://www.w3.org/2000/svg','path');
+      el.setAttribute('d', path);
+      ticksEl.appendChild(el);
+    }
+  }
+  function pt(cx,cy,r,deg){
+    const a=deg*Math.PI/180;
+    return [cx+r*Math.cos(a), cy+r*Math.sin(a)];
+  }
+  function arcBand(cx,cy,rIn,rOut,a0,a1){
+    const large = (a1-a0)>180 ? 1 : 0;
+    const [x1,y1]=pt(cx,cy,rOut,a0), [x2,y2]=pt(cx,cy,rOut,a1);
+    const [x3,y3]=pt(cx,cy,rIn,a1),  [x4,y4]=pt(cx,cy,rIn,a0);
+    return `M${x1} ${y1} A${rOut} ${rOut} 0 ${large} 1 ${x2} ${y2} L${x3} ${y3} A${rIn} ${rIn} 0 ${large} 0 ${x4} ${y4} Z`;
+  }
+
+  /* ---------- render loop ---------- */
+  function frame(){
+    const now = performance.now();
+    const t = (now - startAt)/1000;
+    const last = phases[phases.length-1];
+
+    if(t >= last.end){ paint(last, 0, 0); stop(); return; }
+
+    let p = phases.find(x=> t>=x.start && t<x.end) || phases[0];
+    const remaining = p.end - t;
+    syncAudio(t);
+    paint(p, remaining, t);
+    raf = requestAnimationFrame(frame);
+  }
+
+  function paint(p, remaining, t){
+    const entering = (p.kind !== lastKind) || (p.round !== lastRound);
+    if(entering){
+      stage.className = p.kind;
+      if(p.kind==='work'){
+        flashEl.classList.remove('fire');
+        void flashEl.offsetWidth;
+        flashEl.classList.add('fire');
+      }
+      lastKind = p.kind; lastRound = p.round;
+    }
+
+    if(p.kind==='done'){
+      phaseEl.textContent='';
+      countEl.className='';
+      countEl.innerHTML='<span id="doneword">DONE</span>';
+      drawTicks(1);
+      ticksEl.children[0].setAttribute('fill','transparent');
+      markSet(CFG.rounds);
+      return;
+    }
+
+    phaseEl.textContent = p.kind==='work' ? 'Work' : (p.round===1 ? 'Get Ready' : 'Rest');
+
+    const whole = Math.max(1, Math.ceil(remaining - 1e-6));
+    countEl.textContent = whole;
+
+    // last three seconds of rest is where the "three two one go" lands
+    const cue = (p.kind==='rest' && remaining <= 3.0001);
+    countEl.className = cue ? 'cue' : '';
+
+    drawTicks(p.dur);
+    const burning = p.dur - whole;                 // index of the tick being consumed
+    const frac = whole - remaining;                // 0 -> 1 across the current second
+    for(let i=0;i<ticksEl.children.length;i++){
+      const el = ticksEl.children[i];
+      if(i < burning){
+        el.setAttribute('fill','var(--spent)');
+        el.setAttribute('opacity','1');
+      } else if(i===burning){
+        el.setAttribute('fill','var(--accent)');
+        el.setAttribute('opacity',(1 - frac*0.25).toFixed(3));
+      } else {
+        el.setAttribute('fill','var(--fg)');
+        el.setAttribute('opacity','0.92');
+      }
+    }
+
+    markSet(p.round-1, p.round-1);
+  }
+
+  function markSet(doneCount, nowIdx){
+    if(!CFG.showSet) return;
+    for(let i=0;i<setEl.children.length;i++){
+      const el=setEl.children[i];
+      el.className = i<doneCount ? 'done' : (i===nowIdx ? 'now' : '');
+    }
+  }
+
+  /* ---------- transport ---------- */
+  function start(){
+    cancelTest();
+    build();
+    lastKind=null; lastTickCount=-1; lastRound=-1; audioPhase=null;
+    startAt = performance.now();
+    pausedAt = null;
+    document.body.classList.add('running');
+    raf = requestAnimationFrame(frame);
+  }
+  function pause(){
+    if(!raf) return;
+    cancelAnimationFrame(raf); raf=null;
+    pausedAt = performance.now();
+    if(current) current.pause();
+    document.body.classList.remove('running');
+  }
+  function resume(){
+    if(pausedAt===null){ start(); return; }
+    startAt += performance.now() - pausedAt;   // the clock skips the paused span
+    pausedAt = null;
+    if(current && CFG.audio){
+      const p = current.play();
+      if(p && p.catch) p.catch(()=>{});
+    }
+    document.body.classList.add('running');
+    raf = requestAnimationFrame(frame);
+  }
+  function stop(){
+    if(raf) cancelAnimationFrame(raf);
+    raf=null;
+    pausedAt=null;
+    audioPhase=null;
+    stopAudio();
+    document.body.classList.remove('running');
+  }
+  function reset(){
+    cancelTest();
+    stop();
+    stage.className='rest ready'; lastKind=null; lastTickCount=-1; lastRound=-1;
+    phaseEl.textContent='Ready';
+    countEl.className=''; countEl.textContent='--';
+    ticksEl.innerHTML='';
+    markSet(0,-1);
+  }
+
+  function readCfg(){
+    const rounds = +document.getElementById('cfgRounds').value || 8;
+    const roundsChanged = rounds !== CFG.rounds;
+    CFG.rest   = +document.getElementById('cfgRest').value   || 10;
+    CFG.work   = +document.getElementById('cfgWork').value   || 20;
+    CFG.rounds = rounds;
+    CFG.showSet= document.getElementById('cfgSet').checked;
+    CFG.watermark = logoBox.checked;
+    CFG.audio  = document.getElementById('cfgAudio').checked;
+    CFG.vol    = (+document.getElementById('cfgVol').value || 0)/100;
+    volOut.textContent = Math.round(CFG.vol*100)+'%';
+    applyWatermark();
+    if(current) current.volume = CFG.vol;
+    if(!CFG.audio) stopAudio();
+    if(roundsChanged) loadTracks();
+    build();
+  }
+  ['cfgRest','cfgWork','cfgRounds','cfgSet','cfgLogo','cfgAudio','cfgVol'].forEach(id=>{
+    document.getElementById(id).addEventListener('input', readCfg);
+  });
+
+  // Seed the panel from CFG so the block at the top of this script stays the
+  // single place defaults are written down.
+  function seedPanel(){
+    document.getElementById('cfgRest').value    = CFG.rest;
+    document.getElementById('cfgWork').value    = CFG.work;
+    document.getElementById('cfgRounds').value  = CFG.rounds;
+    document.getElementById('cfgSet').checked   = CFG.showSet;
+    document.getElementById('cfgAudio').checked = CFG.audio;
+    document.getElementById('cfgVol').value     = Math.round(CFG.vol*100);
+    volOut.textContent = Math.round(CFG.vol*100)+'%';
+    if(!logoBox.disabled) logoBox.checked = CFG.watermark;
+    applyWatermark();
+  }
+
+  document.getElementById('testAudio').addEventListener('click', ()=>{
+    unlockAudio();
+    playWork(1, 0);
+  });
+
+  function goFullscreen(){
+    const el=document.documentElement;
+    if(el.requestFullscreen) el.requestFullscreen().catch(()=>{});
+  }
+
+  document.getElementById('go').addEventListener('click', ()=>{
+    unlockAudio();     // a click is the most reliable gesture to free playback
+    closePanel();      // applies the settings and drops back to READY
+  });
+
+  /* ---------- volume test ---------- */
+  let testTimer = null;
+  function testVolume(){
+    if(raf || pausedAt!==null) return;      // never talk over a live run
+    cancelTest();
+    unlockAudio();
+    playWork(1, CFG.lead);                  // skip the lead-in: test on the work audio
+    stage.classList.add('testing');
+    testTimer = setTimeout(cancelTest, 3000);
+  }
+  function cancelTest(){
+    if(testTimer){ clearTimeout(testTimer); testTimer = null; stopAudio(); }
+    stage.classList.remove('testing');
+  }
+
+  function openPanel(){
+    cancelTest();
+    reset();                     // a run in progress ends here
+    panel.classList.remove('hidden');
+  }
+  function closePanel(){
+    readCfg();
+    panel.classList.add('hidden');
+    if(document.activeElement) document.activeElement.blur();  // else Space hits the focused field
+    reset();
+  }
+
+  document.addEventListener('keydown', e=>{
+    const open   = !panel.classList.contains('hidden');
+    const typing = e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+
+    if((e.key==='s'||e.key==='S') && !typing){ e.preventDefault(); openPanel(); return; }
+    if(e.key==='Escape'){ if(open) closePanel(); else reset(); return; }
+    if(open) return;             // stage keys stay off while settings are up
+
+    if(e.code==='Space'){
+      e.preventDefault();
+      unlockAudio();             // the first Space is the gesture that frees playback
+      if(raf) pause();
+      else if(pausedAt!==null) resume();
+      else start();
+    }
+    if(e.key==='f'||e.key==='F') goFullscreen();
+    if(e.key==='r'||e.key==='R') reset();
+    if(e.key==='t'||e.key==='T') testVolume();
+  });
+
+  seedPanel();
+  build();
+  loadTracks();
+  fitStage();
+  reset();
+})();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,50 @@
+MIT License
+
+Copyright (c) 2026 Cohagen Wilkinson
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+--------------------------------------------------------------------------------
+ASSET NOTICES
+--------------------------------------------------------------------------------
+
+The MIT grant above covers the source code. The media and fonts bundled with it
+carry their own terms.
+
+images/bloom-growth-white.png
+    The Bloom Growth name and logo are trademarks of Bloom Growth. The file is
+    included here because this timer was built for their sessions. It is not
+    licensed for use by anyone else, and no trademark rights are granted by the
+    MIT licence above. If you fork or publish this timer, point WATERMARK_SRC
+    at your own artwork, or set it to '' to run without a watermark.
+
+audio/work-1.mp3 … work-8.mp3
+    Original recordings, Copyright (c) Cohagen Wilkinson. Included so the timer
+    works on first clone, and free to use while running it. They are not part
+    of the MIT grant — please record your own for anything you publish or
+    distribute.
+
+fonts/archivo-latin-var.woff2
+    Archivo, Copyright 2020 The Archivo Project Authors.
+    SIL Open Font License 1.1 — full text in fonts/OFL-Archivo.txt
+
+fonts/ibm-plex-mono-latin-500.woff2, -600.woff2, -700.woff2
+    IBM Plex Mono, Copyright (c) 2017 IBM Corp.
+    SIL Open Font License 1.1 — full text in fonts/OFL-IBMPlexMono.txt
